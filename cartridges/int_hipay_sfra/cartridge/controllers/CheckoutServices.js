@@ -287,8 +287,6 @@ server.replace('PlaceOrder', server.middleware.https, function (req, res, next) 
                 continueUrl: handlePaymentResult.HiPayRedirectURL
             });
         } else if (handlePaymentResult.Iframe) {
-            // Keep the URL server-side: putting it on continueUrl would let a crafted request
-            // supply its own value to RenderIFrame (PI-6690).
             req.session.privacyCache.set(HIPAY_IFRAME_URL_SESSION_KEY, handlePaymentResult.HiPayRedirectURL);
 
             res.json({
@@ -355,9 +353,6 @@ server.post('RenderIFrame',
     function (req, res, next) {
         var URLUtils = require('dw/web/URLUtils');
 
-        // The request is ignored entirely. The URL is read from the session once, into a local
-        // variable, so the value checked below is the value rendered: a second session read
-        // could return something else and reopen the hole (PI-6690).
         var hipayIframeUrl = req.session.privacyCache.get(HIPAY_IFRAME_URL_SESSION_KEY);
 
         if (typeof hipayIframeUrl !== 'string' || !HIPAY_IFRAME_URL_PATTERN.test(hipayIframeUrl)) {
