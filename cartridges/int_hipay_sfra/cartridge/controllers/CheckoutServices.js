@@ -14,6 +14,25 @@ var HipayCustomObject = require('*/cartridge/scripts/lib/hipay/hipayCustomObject
 var Constants = require('*/cartridge/scripts/util/hipayConstants');
 var hipayPendingOrderHelper = require('*/cartridge/scripts/lib/hipay/hipayPendingOrderHelper');
 
+/**
+ * Session key holding the hosted-payment URL returned by HiPay at PlaceOrder time.
+ * It is the only source RenderIFrame reads: the request is never trusted.
+ */
+var HIPAY_IFRAME_URL_SESSION_KEY = 'hipayIframeUrl';
+
+/**
+ * The iframe template prints this value into an `src` attribute, where ISML HTML encoding does
+ * not neutralise a `javascript:` scheme. Only an https URL on a HiPay domain, followed by a path,
+ * is accepted: the anchors reject the other schemes, protocol-relative URLs, userinfo tricks and
+ * lookalike hosts such as `hipay.com.evil.example`, `xhipay.com` or `evil-hipay.com`.
+ */
+var HIPAY_IFRAME_URL_PATTERN = /^https:\/\/([a-z0-9-]+\.)*(hipay\.com|hipay-tpp\.com)\/[^\s"'<>\\]*$/i;
+
+/**
+ * The only template RenderIFrame may render.
+ */
+var HIPAY_IFRAME_TEMPLATE = 'hipay/hosted/hipayIframe';
+
 server.extend(page);
 
 /**
@@ -268,9 +287,13 @@ server.replace('PlaceOrder', server.middleware.https, function (req, res, next) 
                 continueUrl: handlePaymentResult.HiPayRedirectURL
             });
         } else if (handlePaymentResult.Iframe) {
+            // Keep the URL server-side: putting it on continueUrl would let a crafted request
+            // supply its own value to RenderIFrame (PI-6690).
+            req.session.privacyCache.set(HIPAY_IFRAME_URL_SESSION_KEY, handlePaymentResult.HiPayRedirectURL);
+
             res.json({
                 error: false,
-                continueUrl: URLUtils.url('CheckoutServices-RenderIFrame', 'iframeurl', handlePaymentResult.HiPayRedirectURL, 'templatename', handlePaymentResult.Template).toString()
+                continueUrl: URLUtils.url('CheckoutServices-RenderIFrame').toString()
             });
         }
         return next();
@@ -330,11 +353,24 @@ server.replace('PlaceOrder', server.middleware.https, function (req, res, next) 
 server.post('RenderIFrame',
     server.middleware.https,
     function (req, res, next) {
-        res.render(req.querystring.templatename, {
-            HiPayRedirectURL: req.querystring.iframeurl
+        var URLUtils = require('dw/web/URLUtils');
+
+        // The request is ignored entirely. The URL is read from the session once, into a local
+        // variable, so the value checked below is the value rendered: a second session read
+        // could return something else and reopen the hole (PI-6690).
+        var hipayIframeUrl = req.session.privacyCache.get(HIPAY_IFRAME_URL_SESSION_KEY);
+
+        if (typeof hipayIframeUrl !== 'string' || !HIPAY_IFRAME_URL_PATTERN.test(hipayIframeUrl)) {
+            res.redirect(URLUtils.url('Checkout-Begin', 'stage', 'payment').toString());
+
+            return next();
+        }
+
+        res.render(HIPAY_IFRAME_TEMPLATE, {
+            HiPayRedirectURL: hipayIframeUrl
         });
 
-        next();
+        return next();
     }
 );
 
