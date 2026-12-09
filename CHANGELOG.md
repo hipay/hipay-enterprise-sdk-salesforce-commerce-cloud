@@ -1,5 +1,8 @@
 ## CHANGELOG
 
+## Version 26.2.3
+- Improved the hosted-payment iframe flow by resolving the payment page URL and its template server-side instead of from the request.
+
 ## Version 26.2.2
 - Fixed the Alma browser return flow when HiPay redirects to the accept route with `state=forwarding` and transaction status `142`.
 - Kept status `142` configured as a pending status without adding it to the accepted or final order-placement statuses.
