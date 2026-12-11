@@ -1,0 +1,37 @@
+stages:
+  - review
+  - release
+
+include:
+  - project: 'pi-ecommerce/cms/cms-template-ci'
+    ref: '1.5.0'
+    file:
+      - 'release.yaml'
+      - 'ai.yaml'
+
+release-job:
+  script:
+    - |
+      # Extract changelog part according to tag version
+      VERSION="${CI_COMMIT_TAG#v}"
+      # Matches "## Version X.Y.Z", "## [X.Y.Z]" and "## X.Y.Z"
+      CHANGELOG=$(awk -v v="$VERSION" '
+        /^## / {
+          if (printit) exit
+          h = $0
+          sub(/^## (Version )?\[?/, "", h)
+          sub(/[] ].*$/, "", h)
+          if (h == v) { printit = 1; next }
+        }
+        printit
+      ' CHANGELOG.md)
+      if [ -z "$(echo "$CHANGELOG" | tr -d '[:space:]')" ]; then
+        echo "No CHANGELOG entry found for version $VERSION" >&2
+        exit 1
+      fi
+
+      {
+        echo "# CHANGE LOG"
+        echo "$CHANGELOG"
+      } > "$TEMP_CHANGELOG_FILE"
+    - cat "$TEMP_CHANGELOG_FILE"
